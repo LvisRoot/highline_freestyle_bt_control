@@ -53,7 +53,7 @@ export function initBluetoothControls() {
   // create audio element and start playing a short silent loop
   audioEl = new Audio();
   audioEl.loop = true;
-  audioEl.src = generateSilentWav(1);
+  audioEl.src = generateSilentWav(10);
   audioEl.preload = 'auto';
 
   // Try to play (must be called from user gesture; caller should ensure button click)

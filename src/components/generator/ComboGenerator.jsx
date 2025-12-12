@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { useLiveQuery } from "dexie-react-hooks";
 import ComboDetails from '../combos/ComboDetails';
@@ -6,7 +6,7 @@ import { stickFrequencies, positions } from '../../services/enums';
 import useLocalStorage from '../hooks/useLocalStorage';
 import computeStats from '../../logic/combos/computeStats';
 import { generateRandomCombo } from './generatorFunction';
-import { initBluetoothControls, getBluetoothEventCount } from '../../services/bluetoothControls';
+import { initBluetoothControls, getBluetoothEventCount, stopBluetoothControls } from '../../services/bluetoothControls';
 import { Range } from 'rc-slider';
 import 'rc-slider/assets/index.css';
 
@@ -35,6 +35,10 @@ const ComboGenerator = ({ difficultyRangeMax, randomCombo, setRandomCombo }) => 
 
   const [bluetoothInitialized, setBluetoothInitialized] = useState(false);
   const [bluetoothEventCount, setBluetoothEventCount] = useState(0);
+  const [bluetoothIndicator, setBluetoothIndicator] = useState(false);
+  const indicatorTimeoutRef = useRef(null);
+  const prevBluetoothCountRef = useRef(0);
+  const generateRef = useRef(null);
 
   useEffect(() => {
     let intervalId;
@@ -43,6 +47,16 @@ const ComboGenerator = ({ difficultyRangeMax, randomCombo, setRandomCombo }) => 
       intervalId = setInterval(() => {
         try {
           const count = getBluetoothEventCount();
+          // detect new events
+          if (typeof prevBluetoothCountRef.current === 'number' && count > prevBluetoothCountRef.current) {
+            // event detected -> flash indicator
+            setBluetoothIndicator(true);
+            if (indicatorTimeoutRef.current) clearTimeout(indicatorTimeoutRef.current);
+            indicatorTimeoutRef.current = setTimeout(() => setBluetoothIndicator(false), 800);
+            // trigger combo generation on BT event
+            try { if (generateRef.current) generateRef.current(); } catch (e) { console.warn('Error invoking generateRef on BT event', e); }
+          }
+          prevBluetoothCountRef.current = count;
           setBluetoothEventCount(count);
         } catch (e) {
           console.warn('Error reading bluetooth event count: ', e);
@@ -52,6 +66,7 @@ const ComboGenerator = ({ difficultyRangeMax, randomCombo, setRandomCombo }) => 
 
     return () => {
       if (intervalId) clearInterval(intervalId);
+      if (indicatorTimeoutRef.current) { clearTimeout(indicatorTimeoutRef.current); indicatorTimeoutRef.current = null; }
     };
   }, [bluetoothInitialized]);
 
@@ -92,7 +107,13 @@ const ComboGenerator = ({ difficultyRangeMax, randomCombo, setRandomCombo }) => 
 
 
   const generateCombo = (e) => {
-    e.preventDefault();
+    if (e && e.preventDefault) e.preventDefault();
+    performGenerate();
+  }
+
+  // Helper that actually generates the combo without relying on an event object
+  
+  const performGenerate = () => {
     setRandomCombo(null);
 
     // find the combo with the given parameters
@@ -132,6 +153,8 @@ const ComboGenerator = ({ difficultyRangeMax, randomCombo, setRandomCombo }) => 
       yearEstablished: currentYear
     });
   }
+  // Keep a ref to the latest generator so interval handlers call the newest version
+  generateRef.current = performGenerate;
 
   const positionList = positions.map((item, i) => {
     return (
@@ -177,7 +200,7 @@ const ComboGenerator = ({ difficultyRangeMax, randomCombo, setRandomCombo }) => 
  
   return (
     <div>
-      <h3 className="px-1 px-lg-2 mx-0 mb-3 mb-lg-4">Generate a random Combo{bluetoothEventCount > 0 ? `_event:${bluetoothEventCount}` : ''}</h3>
+      <h3 className="px-1 px-lg-2 mx-0 mb-3 mb-lg-4">Generate a random Combo</h3>
 
       <form className="px-1 px-lg-2 mx-0" onSubmit={generateCombo}>
         <div className="row justify-content-between">
@@ -239,6 +262,7 @@ const ComboGenerator = ({ difficultyRangeMax, randomCombo, setRandomCombo }) => 
                   })}
                 </div>
               </div>
+              {/* Bluetooth controls moved to the end of Advanced Options */}
 
               <div className="form-check mb-4">
                 <label className="form-check-label">
@@ -345,6 +369,26 @@ const ComboGenerator = ({ difficultyRangeMax, randomCombo, setRandomCombo }) => 
                   </div>
                 </div>
 
+                <hr />
+                <div className="d-flex align-items-center justify-content-between">
+                  <button
+                    className="btn btn-secondary"
+                    type="button"
+                    onClick={() => {
+                      try { stopBluetoothControls(); } catch (e) { /* noop */ }
+                      try { initBluetoothControls(); } catch (e) { console.warn(e); }
+                      setBluetoothInitialized(true);
+                      try { setBluetoothEventCount(getBluetoothEventCount()); prevBluetoothCountRef.current = getBluetoothEventCount(); } catch (e) { /* noop */ }
+                    }}
+                  >
+                    init bluetooth controls
+                  </button>
+                  <div style={{display: 'flex', alignItems: 'center'}}>
+                    <small className="text-muted">BT event</small>
+                    <div style={{width: 12, height: 12, borderRadius: 6, backgroundColor: (bluetoothIndicator ? 'green' : '#ccc'), marginLeft: 8, transition: 'background-color 150ms'}} aria-hidden="true" />
+                  </div>
+                </div>
+
               </div>
             </div>
           </div>
@@ -359,20 +403,6 @@ const ComboGenerator = ({ difficultyRangeMax, randomCombo, setRandomCombo }) => 
               <button className="col-12 btn btn-primary" onClick={saveToCombos}>Add to Combos</button>
             </div>
           )}
-          <div className="col">
-            <button
-              className="col-12 btn btn-secondary"
-              type="button"
-              onClick={() => {
-                try { initBluetoothControls(); } catch (e) { console.warn(e); }
-                setBluetoothInitialized(true);
-                try { setBluetoothEventCount(getBluetoothEventCount()); } catch (e) { /* noop */ }
-              }}
-              disabled={bluetoothInitialized}
-            >
-              init bluetoth controls
-            </button>
-          </div>
         </div>
       </form>
       <br />

@@ -6,6 +6,7 @@ import { stickFrequencies, positions } from '../../services/enums';
 import useLocalStorage from '../hooks/useLocalStorage';
 import computeStats from '../../logic/combos/computeStats';
 import { generateRandomCombo } from './generatorFunction';
+import { initBluetoothControls, getBluetoothEventCount } from '../../services/bluetoothControls';
 import { Range } from 'rc-slider';
 import 'rc-slider/assets/index.css';
 
@@ -32,6 +33,28 @@ const ComboGenerator = ({ difficultyRangeMax, randomCombo, setRandomCombo }) => 
   const [stickFrequencyWhitelist, setStickFrequencyWhitelist] = useState(Array.from({length: stickFrequencies.length}, (_, i) => i));
   const [difficultyRangeMinMax, setDifficultyRangeMinMax] = useState([1, difficultyRangeMax]);
 
+  const [bluetoothInitialized, setBluetoothInitialized] = useState(false);
+  const [bluetoothEventCount, setBluetoothEventCount] = useState(0);
+
+  useEffect(() => {
+    let intervalId;
+    if (bluetoothInitialized) {
+      // Poll for event count every 500ms and update state
+      intervalId = setInterval(() => {
+        try {
+          const count = getBluetoothEventCount();
+          setBluetoothEventCount(count);
+        } catch (e) {
+          console.warn('Error reading bluetooth event count: ', e);
+        }
+      }, 500);
+    }
+
+    return () => {
+      if (intervalId) clearInterval(intervalId);
+    };
+  }, [bluetoothInitialized]);
+
   const maxDifficulty = difficultyRangeMinMax[1];
   const minDifficulty = difficultyRangeMinMax[0];
 
@@ -51,6 +74,7 @@ const ComboGenerator = ({ difficultyRangeMax, randomCombo, setRandomCombo }) => 
   }
 
   const tricks = useLiveQuery(() => db.getTricksByDiffAndByFreq(difficultyWhitelist,stickFrequencyWhitelist), [difficultyWhitelist, stickFrequencyWhitelist]);
+
   if (!tricks) return null
 
   // If the user wants to save the combo it is added to the database
@@ -150,9 +174,10 @@ const ComboGenerator = ({ difficultyRangeMax, randomCombo, setRandomCombo }) => 
     }
   }
 
+ 
   return (
     <div>
-      <h3 className="px-1 px-lg-2 mx-0 mb-3 mb-lg-4">Generate a random Combo</h3>
+      <h3 className="px-1 px-lg-2 mx-0 mb-3 mb-lg-4">Generate a random Combo{bluetoothEventCount > 0 ? `_event:${bluetoothEventCount}` : ''}</h3>
 
       <form className="px-1 px-lg-2 mx-0" onSubmit={generateCombo}>
         <div className="row justify-content-between">
@@ -334,6 +359,20 @@ const ComboGenerator = ({ difficultyRangeMax, randomCombo, setRandomCombo }) => 
               <button className="col-12 btn btn-primary" onClick={saveToCombos}>Add to Combos</button>
             </div>
           )}
+          <div className="col">
+            <button
+              className="col-12 btn btn-secondary"
+              type="button"
+              onClick={() => {
+                try { initBluetoothControls(); } catch (e) { console.warn(e); }
+                setBluetoothInitialized(true);
+                try { setBluetoothEventCount(getBluetoothEventCount()); } catch (e) { /* noop */ }
+              }}
+              disabled={bluetoothInitialized}
+            >
+              init bluetoth controls
+            </button>
+          </div>
         </div>
       </form>
       <br />

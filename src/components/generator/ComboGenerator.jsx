@@ -36,9 +36,13 @@ const ComboGenerator = ({ difficultyRangeMax, randomCombo, setRandomCombo }) => 
   const [bluetoothInitialized, setBluetoothInitialized] = useState(false);
   const [bluetoothEventCount, setBluetoothEventCount] = useState(0);
   const [bluetoothIndicator, setBluetoothIndicator] = useState(false);
+  const [speechEnabled, setSpeechEnabled] = useState(true);
+  const btTriggeredRef = useRef(false);
+  const isSpeakingRef = useRef(false);
+  const lastSpeakTimeRef = useRef(0);
   const indicatorTimeoutRef = useRef(null);
   const prevBluetoothCountRef = useRef(0);
-  const generateRef = useRef(null);
+  const generateButtonRef = useRef(null);
 
   useEffect(() => {
     let intervalId;
@@ -48,13 +52,23 @@ const ComboGenerator = ({ difficultyRangeMax, randomCombo, setRandomCombo }) => 
         try {
           const count = getBluetoothEventCount();
           // detect new events
-          if (typeof prevBluetoothCountRef.current === 'number' && count > prevBluetoothCountRef.current) {
+            if (typeof prevBluetoothCountRef.current === 'number' && count > prevBluetoothCountRef.current) {
             // event detected -> flash indicator
             setBluetoothIndicator(true);
             if (indicatorTimeoutRef.current) clearTimeout(indicatorTimeoutRef.current);
             indicatorTimeoutRef.current = setTimeout(() => setBluetoothIndicator(false), 800);
-            // trigger combo generation on BT event
-            try { if (generateRef.current) generateRef.current(); } catch (e) { console.warn('Error invoking generateRef on BT event', e); }
+            // trigger combo generation on BT event by clicking the Generate button
+                try {
+                  // avoid triggering too often: simple rate-limit using `lastSpeakTimeRef`
+                  const now = Date.now();
+                  if (now - (lastSpeakTimeRef.current || 0) > 1500) {
+                    if (generateButtonRef.current && typeof generateButtonRef.current.click === 'function') {
+                      // remember that this generation was triggered by a BT event so we can speak the tricks
+                      btTriggeredRef.current = true;
+                      generateButtonRef.current.click();
+                    }
+                  }
+            } catch (e) { console.warn('Error triggering generation on BT event', e); }
           }
           prevBluetoothCountRef.current = count;
           setBluetoothEventCount(count);
@@ -69,6 +83,22 @@ const ComboGenerator = ({ difficultyRangeMax, randomCombo, setRandomCombo }) => 
       if (indicatorTimeoutRef.current) { clearTimeout(indicatorTimeoutRef.current); indicatorTimeoutRef.current = null; }
     };
   }, [bluetoothInitialized]);
+
+  // cleanup-only effect: cancel any ongoing speech when component unmounts
+  useEffect(() => {
+    return () => {
+      if (typeof window !== 'undefined' && window.speechSynthesis) {
+        window.speechSynthesis.cancel();
+        isSpeakingRef.current = false;
+      }
+    };
+  }, []);
+
+  
+
+  
+
+  
 
   const maxDifficulty = difficultyRangeMinMax[1];
   const minDifficulty = difficultyRangeMinMax[0];
@@ -152,9 +182,58 @@ const ComboGenerator = ({ difficultyRangeMax, randomCombo, setRandomCombo }) => 
       comments: "This combo was randomly generated!",
       yearEstablished: currentYear
     });
+    // If this generation was triggered by a BT event, speak the tricks immediately (avoids relying on effects)
+    try {
+      if (btTriggeredRef.current) {
+        if (speechEnabled) {
+          speakComboTricks(randomTricks);
+        }
+        btTriggeredRef.current = false;
+      }
+    } catch (e) {
+      console.warn('Error speaking combo after generation: ', e);
+    }
+  }
+
+  // Speak the list of tricks' names using Web Speech API (English)
+  const speakComboTricks = (tricks) => {
+    if (!speechEnabled || !tricks || tricks.length === 0) return;
+    try {
+      if (typeof window === 'undefined' || !window.speechSynthesis) return;
+      // prevent frequent replays
+      const now = Date.now();
+      if (now - (lastSpeakTimeRef.current || 0) < 1500) {
+        // if last speak was less than 1.5s ago, cancel and skip
+        return;
+      }
+      lastSpeakTimeRef.current = now;
+
+      // cancel any existing speech
+      window.speechSynthesis.cancel();
+      isSpeakingRef.current = true;
+
+      // Build sentences - we will speak each trick name in order
+      tricks.forEach((t, i) => {
+        const text = (t && (t.alias || t.technicalName || t.name || t.trick || t.title)) ? (t.alias || t.technicalName || t.name || t.trick || t.title) : `Trick ${i+1}`;
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.lang = 'en-US';
+        // small pause at end
+        utter.rate = 1;
+        utter.pitch = 1;
+        utter.onend = (ev) => {
+          // if last utter done, clear speaking flag
+          if (i === tricks.length - 1) {
+            isSpeakingRef.current = false;
+          }
+        };
+        window.speechSynthesis.speak(utter);
+      });
+    } catch (e) {
+      console.warn('Speech Synthesis error: ', e);
+    }
   }
   // Keep a ref to the latest generator so interval handlers call the newest version
-  generateRef.current = performGenerate;
+  // no ref used; functions are triggered via the form submit or the Generate button click
 
   const positionList = positions.map((item, i) => {
     return (
@@ -196,6 +275,7 @@ const ComboGenerator = ({ difficultyRangeMax, randomCombo, setRandomCombo }) => 
       setFinishToFeet(true);
     }
   }
+  
 
  
   return (
@@ -372,21 +452,34 @@ const ComboGenerator = ({ difficultyRangeMax, randomCombo, setRandomCombo }) => 
                 <hr />
                 <div className="d-flex align-items-center justify-content-between">
                   <button
-                    className="btn btn-secondary"
+                    className={`btn ${bluetoothInitialized ? 'btn-success' : 'btn-secondary'}`}
                     type="button"
                     onClick={() => {
-                      try { stopBluetoothControls(); } catch (e) { /* noop */ }
-                      try { initBluetoothControls(); } catch (e) { console.warn(e); }
-                      setBluetoothInitialized(true);
-                      try { setBluetoothEventCount(getBluetoothEventCount()); prevBluetoothCountRef.current = getBluetoothEventCount(); } catch (e) { /* noop */ }
+                      try {
+                        stopBluetoothControls();
+                        initBluetoothControls();
+                        setBluetoothInitialized(true);
+                       } catch (e) { console.warn(e); }
                     }}
                   >
-                    init bluetooth controls
+                    Use bluetooth controls {getBluetoothEventCount()}
                   </button>
                   <div style={{display: 'flex', alignItems: 'center'}}>
                     <small className="text-muted">BT event</small>
                     <div style={{width: 12, height: 12, borderRadius: 6, backgroundColor: (bluetoothIndicator ? 'green' : '#ccc'), marginLeft: 8, transition: 'background-color 150ms'}} aria-hidden="true" />
                   </div>
+                </div>
+
+                <div className="form-check form-check-inline mt-3">
+                  <input
+                    id="bt_speech_enabled"
+                    className="form-check-input"
+                    type="checkbox"
+                    checked={speechEnabled}
+                    onChange={(e) => setSpeechEnabled(e.target.checked)}
+                  />
+                    {null}
+                  <label htmlFor="bt_speech_enabled" className="form-check-label">Read tricks aloud on BT events (English)</label>
                 </div>
 
               </div>
@@ -396,7 +489,7 @@ const ComboGenerator = ({ difficultyRangeMax, randomCombo, setRandomCombo }) => 
 
         <div className="row justify-content-around">
           <div className="col">
-            <button className="col-12 btn btn-primary">Generate</button>
+            <button ref={generateButtonRef} className="col-12 btn btn-primary">Generate</button>
           </div>
           {randomCombo && (
             <div className="col">

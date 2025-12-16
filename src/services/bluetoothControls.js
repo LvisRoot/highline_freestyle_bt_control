@@ -89,18 +89,6 @@ export function initBluetoothControls() {
     }
   }
 
-  // Also hook audio events just in case (some devices send real play/pause events)
-  if (audioEl) {
-    audioEl.addEventListener('play', () => {
-      incrementAndUpdate();
-      if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing';
-    });
-    audioEl.addEventListener('pause', () => {
-      incrementAndUpdate();
-      if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'paused';
-    });
-  }
-
   return { initialized: true, eventCount };
 }
 

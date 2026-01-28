@@ -53,6 +53,7 @@ export function initBluetoothControls() {
   // create audio element and start playing a short silent loop
   audioEl = new Audio();
   audioEl.loop = true;
+  // audioEl.src = 'http://codeskulptor-demos.commondatastorage.googleapis.com/GalaxyInvaders/theme_01.mp3' //'./metronome.mp3';
   audioEl.src = generateSilentWav(10);
   audioEl.preload = 'auto';
 

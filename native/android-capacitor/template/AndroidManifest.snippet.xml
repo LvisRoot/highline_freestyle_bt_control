@@ -1,0 +1,17 @@
+<!-- Add the following inside <application> of your android/app/src/main/AndroidManifest.xml -->
+<!-- Replace package names and icons as needed -->
+
+<service
+    android:name="com.highline.media.MediaButtonService"
+    android:foregroundServiceType="mediaPlayback"
+    android:exported="false"
+    android:enabled="true" />
+
+<!-- Optionally add a receiver for media button events if you want to route through a receiver -->
+<!--
+<receiver android:name="androidx.media.session.MediaButtonReceiver" >
+    <intent-filter>
+        <action android:name="android.intent.action.MEDIA_BUTTON" />
+    </intent-filter>
+</receiver>
+-->
